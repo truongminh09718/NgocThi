@@ -20,7 +20,6 @@ Deno.serve(async (request) => {
     if (!item) return json({ error: 'Sản phẩm này chưa hỗ trợ thanh toán sandbox.' }, 400)
 
     const { tmnCode, hashSecret } = getVnpaySecrets()
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!
     const siteUrl = Deno.env.get('SITE_URL')
     const returnUrl = Deno.env.get('VNP_RETURN_URL')
     if (!siteUrl || !returnUrl) return json({ error: 'Thiếu URL website hoặc URL trả kết quả VNPAY.' }, 503)

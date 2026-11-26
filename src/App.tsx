@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode, type SyntheticEvent } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Store,
+  Trash2,
   X,
 } from 'lucide-react'
 import {
@@ -34,6 +35,7 @@ import {
   addDemoListing,
   completeDemoPurchase,
   clearDemoAccount,
+  deleteDemoListing,
   isDemoListingSold,
   markDemoListingSold,
   rateDemoTransaction,
@@ -47,12 +49,8 @@ import {
   toggleDemoFavorite,
   useDemoStore,
 } from './lib/demo-store'
-import { createVnpaySandboxPayment, getVnpayPaymentStatus, isVnpayConfigured } from './lib/vnpay'
 
-const vnpaySandboxListingIds = new Set([
-  'giao-trinh-marketing', 'may-tinh-casio', 'vo-so-tay',
-  'giao-trinh-toan-cao-cap', 'nguyen-ly-ke-toan', 'dung-cu-ve-ky-thuat',
-])
+const currentYear = new Date().getFullYear()
 
 function App() {
   return (
@@ -66,9 +64,31 @@ function publicAsset(path: string) {
   return `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`
 }
 
+function listingAsset(path: string) {
+  return /^(?:https?:|data:|blob:|\/)/i.test(path) ? path : publicAsset(path)
+}
+
+function handleProductImageError(event: SyntheticEvent<HTMLImageElement>) {
+  event.currentTarget.onerror = null
+  event.currentTarget.src = publicAsset('images/listing-placeholder.svg')
+}
+
 function SiteLayout() {
   const location = useLocation()
   const isLoginPage = location.pathname === '/dang-nhap'
+  useEffect(() => {
+    if (!location.hash) {
+      window.scrollTo({ top: 0, behavior: 'auto' })
+      return
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(decodeURIComponent(location.hash.slice(1)))
+      if (!target) return
+      const headerHeight = document.querySelector('.site-header')?.getBoundingClientRect().height ?? 0
+      window.scrollTo({ top: Math.max(0, target.getBoundingClientRect().top + window.scrollY - headerHeight - 16), behavior: 'auto' })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [location.hash, location.pathname, location.search])
   return (
     <div className="site-shell">
       <div className="preview-banner">
@@ -85,7 +105,6 @@ function SiteLayout() {
           <Route path="/dang-ban" element={<SellPage />} />
           <Route path="/cua-hang" element={<ShopPage />} />
           <Route path="/tin-nhan" element={<MessagesPage />} />
-          <Route path="/thanh-toan" element={<VnpayPaymentPage />} />
           <Route path="/dang-nhap" element={<LoginPage />} />
           <Route path="/huong-dan" element={<GuidePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -111,6 +130,15 @@ function Header() {
   const [menuOpen, setMenuOpen] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [menuOpen])
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -151,17 +179,18 @@ function Header() {
           type="button"
           aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'}
           aria-expanded={menuOpen}
+          aria-controls="site-navigation"
           onClick={() => setMenuOpen((open) => !open)}
         >
           {menuOpen ? <X size={22} /> : <Menu size={22} />}
         </button>
       </div>
-      <div className={`header-bottom ${menuOpen ? 'is-open' : ''}`}>
+      <div id="site-navigation" className={`header-bottom ${menuOpen ? 'is-open' : ''}`}>
         <div className="wrap nav-row">
           <nav className="main-nav" aria-label="Điều hướng chính">
-            <Link className={location.pathname === '/' ? 'active' : ''} to="/" onClick={() => setMenuOpen(false)}>Chợ sinh viên</Link>
-            <Link className={location.pathname === '/cua-hang' ? 'active' : ''} to="/cua-hang" onClick={() => setMenuOpen(false)}>Văn phòng phẩm</Link>
-            <Link className={location.pathname === '/huong-dan' ? 'active' : ''} to="/huong-dan" onClick={() => setMenuOpen(false)}>Cách hoạt động</Link>
+            <Link className={location.pathname === '/' ? 'active' : ''} aria-current={location.pathname === '/' ? 'page' : undefined} to="/" onClick={() => setMenuOpen(false)}>Chợ sinh viên</Link>
+            <Link className={location.pathname === '/cua-hang' ? 'active' : ''} aria-current={location.pathname === '/cua-hang' ? 'page' : undefined} to="/cua-hang" onClick={() => setMenuOpen(false)}>Văn phòng phẩm</Link>
+            <Link className={location.pathname === '/huong-dan' ? 'active' : ''} aria-current={location.pathname === '/huong-dan' ? 'page' : undefined} to="/huong-dan" onClick={() => setMenuOpen(false)}>Cách hoạt động</Link>
           </nav>
           <div className="campus-label"><MapPin size={15} /> Cộng đồng NTTU</div>
           <div className="mobile-nav-actions">
@@ -223,13 +252,13 @@ function HomePage() {
               <button className="button button-primary" type="submit">Tìm sản phẩm <ArrowRight size={16} /></button>
             </form>
             <div className="hero-notes">
-              <span><ShieldCheck size={16} /> Email chưa được xác minh</span>
-              <span><MapPin size={16} /> Liên hệ và giao dịch chưa kết nối</span>
+              <span><ShieldCheck size={16} /> Tài khoản chưa xác minh email</span>
+              <span><MapPin size={16} /> Tin nhắn chỉ lưu trên thiết bị này</span>
             </div>
           </div>
           <div className="hero-product" data-visual>
             <div className="hero-image-wrap">
-              <img src={heroListing?.image ?? publicAsset('images/listing-placeholder.svg')} alt={heroListing?.imageAlt ?? 'Ảnh minh họa sản phẩm sẽ đăng'} />
+              <img src={listingAsset(heroListing?.image ?? 'images/listing-placeholder.svg')} alt={heroListing?.imageAlt ?? 'Ảnh sản phẩm sẽ đăng'} onError={handleProductImageError} />
             </div>
             {heroListing && <div className="hero-product-card">
               <div>
@@ -264,8 +293,8 @@ function HomePage() {
               </button>
             ))}
           </div>
-          {query && <p className="search-context">Kết quả cho <strong>“{params.get('q')}”</strong> <Link to="/">Xóa tìm kiếm</Link></p>}
-          {loading ? <div className="empty-results" role="status"><p>Đang tải sản phẩm…</p></div> : error ? <div className="empty-results" role="alert"><p>{error}</p><button className="button button-secondary" onClick={() => window.location.reload()}>Tải lại</button></div> : filtered.length ? (
+          {query && <p className="search-context">Kết quả cho <strong>“{params.get('q')}”</strong> <Link to="/" onClick={() => setActiveCategory('Tất cả')}>Xóa tìm kiếm</Link></p>}
+          {loading ? <div className="empty-results" role="status"><p>Đang tải sản phẩm…</p></div> : error ? <div className="empty-results" role="alert"><p>{error}</p><button className="button button-secondary" onClick={() => navigate(0)}>Tải lại</button></div> : filtered.length ? (
             <div className="product-grid grid">
               {filtered.map((item, index) => <ProductCard item={item} key={item.id} index={index} />)}
             </div>
@@ -274,7 +303,7 @@ function HomePage() {
               <Search size={27} />
               <h3>Chưa có tin phù hợp</h3>
               <p>Thử từ khóa khác hoặc chọn danh mục “Tất cả”.</p>
-              <button type="button" className="button button-secondary" onClick={() => { setActiveCategory('Tất cả'); window.location.assign('/') }}>Xem mọi sản phẩm</button>
+              <button type="button" className="button button-secondary" onClick={() => { setActiveCategory('Tất cả'); navigate('/') }}>Xem mọi sản phẩm</button>
             </div>
           )}
           <div className="browse-footer"><Link className="text-link" to="/tin-da-luu">Tin đã lưu ({demoStore.favorites.length}) <ArrowRight size={16} /></Link></div>
@@ -284,14 +313,14 @@ function HomePage() {
       <section ref={momentRef} className="moment-section mo-la" aria-labelledby="moment-title" data-moment="letters-assemble" data-moment-opts='{"spread":0.75}'>
         <div className="wrap grid">
           <div className="moment-copy span-5"><h2 className="mo-la__type" id="moment-title">Sách dùng tiếp.</h2><p className="mo-la__sub">Giáo trình còn tốt có thể tiếp tục giúp một bạn khác trong lớp.</p><Link className="button button-primary moment-action" to="/#san-pham">Tìm sản phẩm <ArrowRight size={16} /></Link></div>
-          <figure className="moment-image span-6 start-7"><img src={items[3]?.image ?? publicAsset('images/listing-placeholder.svg')} alt={items[3]?.imageAlt ?? 'Sách và đồ dùng học tập'} loading="lazy" /></figure>
+          <figure className="moment-image span-6 start-7"><img src={listingAsset(items[3]?.image ?? 'images/listing-placeholder.svg')} alt={items[3]?.imageAlt ?? 'Sách và đồ dùng học tập'} loading="lazy" onError={handleProductImageError} /></figure>
         </div>
       </section>
     </>
   )
 }
 
-function ProductCard({ item, index }: { item: Listing; index: number }) {
+function ProductCard({ item, index, onDelete }: { item: Listing; index: number; onDelete?: (item: Listing) => void }) {
   const demoStore = useDemoStore()
   const [notice, setNotice] = useState('')
   const saved = demoStore.favorites.includes(item.id)
@@ -299,11 +328,12 @@ function ProductCard({ item, index }: { item: Listing; index: number }) {
   return (
     <article className={`product-card span-4 ${index === 1 ? 'product-card-featured' : ''}`}>
       <Link className="product-image m-zoom" to={`/san-pham/${item.id}`} aria-label={`Xem ${item.title}`}>
-        <img src={item.image} alt={item.imageAlt} loading="lazy" />
+        <img src={listingAsset(item.image)} alt={item.imageAlt} loading="lazy" onError={handleProductImageError} />
       </Link>
       <button className={`save-button ${saved ? 'is-saved' : ''}`} type="button" aria-label={saved ? 'Bỏ lưu tin' : 'Lưu tin'} aria-pressed={saved} onClick={() => setNotice(toggleDemoFavorite(item.id) === null ? 'Không lưu được thay đổi. Hãy kiểm tra dung lượng trình duyệt.' : '')}>
         <Heart size={18} fill={saved ? 'currentColor' : 'none'} />
       </button>
+      {onDelete && <button className="listing-delete-button" type="button" aria-label={`Xóa tin ${item.title}`} onClick={() => onDelete(item)}><Trash2 size={16} /> Xóa tin</button>}
       <div className="product-info">
         <div className="product-meta"><span>{item.category}</span><span className="product-condition-text">{sold ? 'Đã bán' : item.conditionShort}</span><span className="product-location"><MapPin size={12} /> {item.location}</span></div>
         <Link className="product-title" to={`/san-pham/${item.id}`}>{item.title}</Link>
@@ -320,7 +350,7 @@ function ProductPage() {
   const navigate = useNavigate()
   const [actionNotice, setActionNotice] = useState('')
   const [purchaseOpen, setPurchaseOpen] = useState(false)
-  const [paymentBusy, setPaymentBusy] = useState(false)
+  const [showPaymentQr, setShowPaymentQr] = useState(false)
   const { items, loading, error } = useListings()
   const item = items.find((listing) => listing.id === id)
   const demoStore = useDemoStore()
@@ -334,7 +364,7 @@ function ProductPage() {
     <section className="content-page wrap hero" data-enter>
       <Link className="back-link" to="/"><ArrowLeft size={16} /> Quay lại chợ</Link>
       <div className="detail-layout">
-        <div className="detail-photo"><img src={item.image} alt={item.imageAlt} /></div>
+        <div className="detail-photo"><img src={listingAsset(item.image)} alt={item.imageAlt} onError={handleProductImageError} /></div>
         <div className="detail-copy">
           <div className="detail-category"><span>{item.category}</span><span>·</span><span>{item.location}</span></div>
           <h1>{item.title}</h1>
@@ -359,41 +389,32 @@ function ProductPage() {
             }}><MessageCircle size={17} /> Nhắn người bán</button>
             <button className={`button button-secondary ${saved ? 'is-saved' : ''}`} type="button" onClick={() => setActionNotice(toggleDemoFavorite(item.id) === null ? 'Không lưu được thay đổi. Hãy kiểm tra dung lượng trình duyệt.' : '')}><Heart size={17} fill={saved ? 'currentColor' : 'none'} /> {saved ? 'Đã lưu tin' : 'Lưu tin'}</button>
           </div>
-          {purchaseOpen && <form className="purchase-panel" onSubmit={async (event) => {
+          {purchaseOpen && <form className="purchase-panel" onSubmit={(event) => {
             event.preventDefault()
             const form = new FormData(event.currentTarget)
             const method = String(form.get('payment'))
-            if (method === 'VNPAY_SANDBOX') {
-              setPaymentBusy(true)
-              setActionNotice('')
-              try {
-                const { paymentUrl } = await createVnpaySandboxPayment(item.id)
-                window.location.assign(paymentUrl)
-              } catch (error) {
-                setActionNotice(error instanceof Error ? error.message : 'Không thể bắt đầu thanh toán sandbox.')
-              } finally {
-                setPaymentBusy(false)
-              }
+            if (method === 'QR_DEMO') {
+              setShowPaymentQr(true)
               return
             }
-            const threadId = requestDemoPurchase(item, String(form.get('fulfillment')), method)
+            const threadId = requestDemoPurchase(item, 'Tự thỏa thuận', method)
             if (!threadId) { setActionNotice('Không tạo được yêu cầu mua. Tin có thể đã bán hoặc bộ nhớ trình duyệt đã đầy.'); return }
             navigate(`/tin-nhan?thread=${encodeURIComponent(threadId)}`)
           }}>
             <h2>Thông tin yêu cầu mua</h2>
-            <p>Chọn giao nhận và phương thức thanh toán. VNPAY Sandbox chỉ dùng để thử luồng thanh toán, không thu tiền thật.</p>
-            <label className="purchase-field">Giao nhận
-              <select name="fulfillment" defaultValue="Gặp trực tiếp tại trường NTTU">
-                <option>Gặp trực tiếp tại trường NTTU</option><option>Thỏa thuận địa điểm khác</option>
-              </select>
-            </label>
+            <p>Chọn phương thức thanh toán. Website không xử lý giao dịch trực tuyến.</p>
             <label className="purchase-field">Thanh toán
               <select name="payment" defaultValue="Tiền mặt khi nhận hàng">
-                <option>Tiền mặt khi nhận hàng</option><option>Thỏa thuận trực tiếp</option>{vnpaySandboxListingIds.has(item.id) && <option value="VNPAY_SANDBOX" disabled={!isVnpayConfigured()}>{isVnpayConfigured() ? 'Quét mã QR VNPAY Sandbox · thử' : 'Mã QR VNPAY · chờ cấu hình'}</option>}
+                <option>Tiền mặt khi nhận hàng</option><option>Thỏa thuận trực tiếp</option><option value="QR_DEMO">Mã QR thanh toán</option>
               </select>
             </label>
-            <button className="button button-primary" type="submit" disabled={paymentBusy}>{paymentBusy ? 'Đang kết nối VNPAY…' : <>Tiếp tục · {formatPrice(item.price)} <ArrowRight size={16} /></>}</button>
-            <span className="purchase-local-note">Mã QR được VNPAY tạo tại trang thanh toán sau khi cấu hình Sandbox. Mã thử không thu tiền thật hoặc tạo đơn thật.</span>
+            <button className="button button-primary" type="submit">Tiếp tục · {formatPrice(item.price)} <ArrowRight size={16} /></button>
+            {showPaymentQr && <div className="payment-qr-card"><div><strong>Mã QR thanh toán</strong><span>{item.title} · {formatPrice(item.price)}</span></div><img src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(`Thanh toan | ${item.title} | ${item.price.toLocaleString('vi-VN')} VND`)}`} alt={`Mã QR thanh toán cho ${item.title}`} /><p>QR chứa thông tin sản phẩm, chưa liên kết tài khoản ngân hàng và không thực hiện chuyển tiền.</p><button className="button button-secondary" type="button" onClick={() => {
+              const threadId = requestDemoPurchase(item, 'Tự thỏa thuận', 'Mã QR thanh toán')
+              if (!threadId) { setActionNotice('Không tạo được yêu cầu mua. Tin có thể đã bán hoặc bộ nhớ trình duyệt đã đầy.'); return }
+              navigate(`/tin-nhan?thread=${encodeURIComponent(threadId)}`)
+            }}>Gửi yêu cầu mua</button></div>}
+            {!showPaymentQr && <span className="purchase-local-note">Yêu cầu mua và phương thức thanh toán chỉ lưu trên trình duyệt này.</span>}
           </form>}
           {actionNotice && <div className="form-notice" role="status"><ShieldCheck size={18} /> {actionNotice}</div>}
           {isOwner && !isDemoListingSold(item.id) && <button className="demo-sold-button" type="button" onClick={() => { if (!markDemoListingSold(item.id)) setActionNotice('Không lưu được trạng thái tin. Hãy kiểm tra dung lượng trình duyệt.') }}>Đánh dấu tin đã bán</button>}
@@ -401,61 +422,9 @@ function ProductPage() {
           <p className="detail-safety"><ShieldCheck size={17} /> Hẹn gặp nơi công cộng trong trường và kiểm tra sản phẩm trước khi thanh toán.</p>
         </div>
       </div>
-          <div className="detail-note"><strong>Lưu ý về tin đăng</strong><p>Một số sản phẩm và cửa hàng là thông tin minh họa. VNPAY hiện chỉ có luồng Sandbox để kiểm thử, không thu tiền thật. Yêu cầu mua, tin nhắn và đánh giá thông thường chỉ lưu trên trình duyệt này; người bán chưa nhận được thông báo.</p></div>
+          <div className="detail-note"><strong>Lưu ý về tin đăng</strong><p>Một số sản phẩm và cửa hàng chưa được xác nhận. Yêu cầu mua, tin nhắn và đánh giá chỉ lưu trên trình duyệt này; người bán chưa nhận được thông báo thật.</p></div>
     </section>
   )
-}
-
-function VnpayPaymentPage() {
-  const [params] = useSearchParams()
-  const txnRef = params.get('txnRef')
-  const returnStatus = params.get('status')
-  const [status, setStatus] = useState<'checking' | 'paid' | 'failed' | 'pending' | 'invalid'>('checking')
-
-  useEffect(() => {
-    if (!txnRef) {
-      setStatus(returnStatus === 'invalid' ? 'invalid' : 'failed')
-      return
-    }
-    let cancelled = false
-    let timer = 0
-    let attempts = 0
-    const checkStatus = async () => {
-      try {
-        const result = await getVnpayPaymentStatus(txnRef)
-        if (cancelled) return
-        if (result.status === 'paid') { setStatus('paid'); return }
-        if (result.status === 'failed' || result.status === 'expired') { setStatus('failed'); return }
-        attempts += 1
-        if (attempts >= 15) { setStatus('pending'); return }
-        timer = window.setTimeout(checkStatus, 2000)
-      } catch {
-        if (!cancelled) setStatus('pending')
-      }
-    }
-    void checkStatus()
-    return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [returnStatus, txnRef])
-
-  const title = status === 'paid' ? 'Thanh toán thử thành công' : status === 'failed' ? 'Giao dịch chưa hoàn tất' : status === 'invalid' ? 'Không xác minh được kết quả' : status === 'pending' ? 'Đang chờ xác nhận' : 'Đang kiểm tra giao dịch'
-  const body = status === 'paid'
-    ? 'VNPAY Sandbox đã xác nhận giao dịch thử. Không có tiền thật được chuyển và đây không phải đơn hàng thật.'
-    : status === 'failed'
-      ? 'Giao dịch bị hủy hoặc không thành công. Bạn có thể quay lại sản phẩm để thử lại.'
-      : status === 'invalid'
-        ? 'Chữ ký trả về không hợp lệ nên website không ghi nhận thanh toán.'
-        : status === 'pending'
-          ? 'VNPAY chưa gửi xác nhận cuối cùng. Đừng thử thanh toán lại ngay; hãy kiểm tra trạng thái sau ít phút.'
-          : 'Website đang đối chiếu kết quả qua máy chủ VNPAY. Kết quả trên trang trả về chưa được xem là xác nhận thanh toán.'
-
-  return <section className="content-page wrap empty-page hero" data-enter>
-    <div className="empty-icon"><ShieldCheck size={26} /></div>
-    <p className="eyebrow">VNPAY Sandbox</p>
-    <h1>{title}</h1>
-    <p>{body}</p>
-    {txnRef && <small className="purchase-local-note">Mã giao dịch thử: {txnRef}</small>}
-    <Link className="button button-primary" to="/">Quay lại chợ <ArrowRight size={16} /></Link>
-  </section>
 }
 
 function SavedPage() {
@@ -472,6 +441,7 @@ function AccountPage() {
   const store = useDemoStore()
   const { items } = useListings()
   const navigate = useNavigate()
+  const [listingNotice, setListingNotice] = useState('')
   if (!store.currentUserEmail) return <Navigate to={`/dang-nhap?redirect=${encodeURIComponent('/tai-khoan')}`} replace />
 
   const myListings = items.filter((item) => item.sellerEmail === store.currentUserEmail)
@@ -492,7 +462,11 @@ function AccountPage() {
       <article><strong>{myPurchases.length}</strong><span>Yêu cầu mua</span></article>
     </div>
     <div className="account-section-heading"><div><p className="eyebrow">Hoạt động bán</p><h2>Tin đăng của tôi</h2></div><Link className="text-link" to="/dang-ban">Đăng sản phẩm <ArrowRight size={15} /></Link></div>
-    {myListings.length ? <div className="product-grid grid">{myListings.map((item, index) => <ProductCard item={item} key={item.id} index={index} />)}</div> : <div className="account-empty"><BookOpen size={21} /><p>Bạn chưa đăng sản phẩm nào.</p><Link className="button button-secondary" to="/dang-ban">Đăng sản phẩm đầu tiên</Link></div>}
+    {listingNotice && <div className="form-notice listing-notice" role="status"><ShieldCheck size={18} /> {listingNotice}</div>}
+    {myListings.length ? <div className="product-grid grid">{myListings.map((item, index) => <ProductCard item={item} key={item.id} index={index} onDelete={(listing) => {
+      if (!window.confirm(`Xóa tin “${listing.title}”? Thao tác này không thể hoàn tác.`)) return
+      setListingNotice(deleteDemoListing(listing.id) ? 'Đã xóa tin đăng.' : 'Không xóa được tin. Vui lòng thử lại.')
+    }} />)}</div> : <div className="account-empty"><BookOpen size={21} /><p>Bạn chưa đăng sản phẩm nào.</p><Link className="button button-secondary" to="/dang-ban">Đăng sản phẩm đầu tiên</Link></div>}
     <div className="account-section-heading"><div><p className="eyebrow">Hoạt động mua</p><h2>Yêu cầu mua của tôi</h2></div><Link className="text-link" to="/tin-nhan">Tin nhắn <ArrowRight size={15} /></Link></div>
     {myPurchases.length ? <div className="account-orders">{myPurchases.map((thread) => <article className="account-order" key={thread.id}><div><strong>{thread.title}</strong><span>{formatPrice(thread.price)} · {thread.sellerName}</span></div><span className={`account-order-status ${thread.purchase?.status === 'completed' ? 'is-complete' : ''}`}>{thread.purchase?.status === 'completed' ? 'Đã nhận hàng' : 'Chờ giao dịch'}</span><Link className="text-link" to={`/tin-nhan?thread=${encodeURIComponent(thread.id)}`}>Xem yêu cầu <ArrowRight size={15} /></Link></article>)}</div> : <div className="account-empty"><ShoppingBag size={21} /><p>Bạn chưa có yêu cầu mua nào.</p><Link className="button button-secondary" to="/#san-pham">Tìm sản phẩm</Link></div>}
     <div className="account-shortcuts"><Link to="/tin-da-luu"><Heart size={17} /> Danh sách tin đã lưu <ArrowRight size={15} /></Link><Link to="/tin-nhan"><MessageCircle size={17} /> Các cuộc trao đổi <ArrowRight size={15} /></Link></div>
@@ -594,7 +568,7 @@ function ShopPage() {
       <div className="shop-categories"><span>Bút và viết</span><span>Vở và sổ</span><span>Giấy</span><span>File tài liệu</span><span>Máy tính cầm tay</span><span>Dụng cụ học tập</span></div>
       <div className="section-heading shop-products-heading"><div><p className="eyebrow">Danh mục hàng hóa</p><h2>Sản phẩm văn phòng phẩm</h2></div><span className="result-count">{storeItems.length} sản phẩm</span></div>
       {storeItems.length ? <div className="product-grid grid">{storeItems.map((item, index) => <ProductCard item={item} key={item.id} index={index} />)}</div> : <div className="empty-results"><p>Chưa có sản phẩm từ cửa hàng.</p></div>}
-      <div className="form-notice shop-notice"><ShieldCheck size={18} /> Gian hàng và sản phẩm hiện là thông tin minh họa, chưa kết nối cửa hàng thật.</div>
+      <div className="form-notice shop-notice"><ShieldCheck size={18} /> Gian hàng và sản phẩm chưa kết nối với cửa hàng thật.</div>
     </section>
   )
 }
@@ -691,7 +665,7 @@ function LoginPage() {
         </div>
         <form className="auth-form" onSubmit={handleAuth}>
           {mode === 'register' && <label className="field"><span>Tên hiển thị <b>*</b></span><input required maxLength={32} minLength={2} placeholder="Ví dụ: Minh Anh" value={name} onChange={(event) => setName(event.target.value)} /></label>}
-          <label className="field"><span>Email <b>*</b></span><input required type="email" autoComplete="email" placeholder="ban@example.com" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+          <label className="field"><span>Email <b>*</b></span><input required type="email" autoComplete="email" placeholder="Nhập email của bạn" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
           <label className="field"><span>Mật khẩu <b>*</b></span><input required type="password" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} minLength={8} maxLength={72} placeholder="Tối thiểu 8 ký tự" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
           {notice && <div className="form-notice" role="status"><ShieldCheck size={18} /> {notice}</div>}
           <button className="button button-primary button-wide" type="submit" disabled={busy}>{busy ? 'Đang xử lý…' : mode === 'register' ? 'Tạo tài khoản' : 'Đăng nhập'} <ArrowRight size={16} /></button>
@@ -711,7 +685,7 @@ function GuidePage() {
         <article className="guide-card"><p className="eyebrow">Dành cho người mua</p><h2>Tìm và lưu sản phẩm.</h2><ol><li>Tìm sản phẩm theo tên hoặc danh mục.</li><li>Mở tin để xem giá, ảnh và tình trạng.</li><li>Lưu tin bằng biểu tượng trái tim để xem lại.</li><li>Soạn tin nhắn cho người bán.</li><li>Chỉ giao dịch sau khi xác nhận người bán và thông tin sản phẩm.</li></ol></article>
         <article className="guide-card"><p className="eyebrow">Dành cho người bán</p><h2>Đăng một tin mới.</h2><ol><li>Đăng ký hoặc đăng nhập tài khoản.</li><li>Thêm tiêu đề, danh mục, giá, tình trạng và ảnh tùy chọn.</li><li>Tin mới được lưu trên thiết bị hiện tại.</li><li>Mở tin của mình để đánh dấu đã bán.</li><li>Chọn số sao để lưu đánh giá.</li></ol></article>
       </div>
-      <div className="guide-note"><ShieldCheck size={19} /><div><strong>Một số thông tin trên trang chỉ dùng để minh họa giao diện.</strong><p>Tài khoản, tin đăng, ảnh, tin nhắn và đánh giá chỉ lưu trong trình duyệt này; người bán chưa nhận được tin nhắn và tài khoản chưa xác minh email.</p></div></div>
+      <div className="guide-note"><ShieldCheck size={19} /><div><strong>Tài khoản và tin nhắn lưu trên thiết bị này.</strong><p>Người bán chưa nhận được tin nhắn; tài khoản chưa xác minh email. Không nhập mật khẩu bạn đang sử dụng ở dịch vụ khác.</p></div></div>
     </section>
   )
 }
@@ -721,11 +695,9 @@ function EmptyPage({ title, body, icon, action }: { title: string; body: string;
 }
 
 function Footer() {
-  const location = useLocation()
   return (
     <footer className="site-footer">
       <div className="wrap footer-content">
-      {location.pathname === '/' ? null : <FooterMoment key={location.pathname} />}
       <section className="footer-close" aria-labelledby="footer-close-title">
         <div><p className="eyebrow">StuMarket · Cộng đồng NTTU</p><h2 id="footer-close-title">Đăng lại đồ học tập đang còn dùng tốt.</h2><p>Thêm ảnh và thông tin rõ ràng để người mua biết mình đang tìm gì.</p></div>
         <Link className="button button-primary" to="/dang-ban">Đăng bán <ArrowRight size={16} /></Link>
@@ -735,34 +707,9 @@ function Footer() {
         <div className="footer-links span-3 start-7"><strong>StuMarket</strong><Link to="/">Chợ sinh viên</Link><Link to="/tin-da-luu">Tin đã lưu</Link><Link to="/cua-hang">Văn phòng phẩm</Link><Link to="/huong-dan">Cách hoạt động</Link></div>
         <div className="footer-links span-3 start-10"><strong>Tài khoản</strong><Link to="/dang-nhap">Đăng nhập / Đăng ký</Link><Link to="/tai-khoan">Tài khoản của tôi</Link><Link to="/dang-ban">Đăng bán</Link><Link to="/tin-nhan">Tin nhắn</Link></div>
       </div>
-      <div className="footer-bottom"><span>© 2026 StuMarket NTTU</span><span>Dữ liệu chỉ lưu trong trình duyệt này.</span></div>
+      <div className="footer-bottom"><span>© {currentYear} StuMarket NTTU</span><span>Dữ liệu chỉ lưu trong trình duyệt này.</span></div>
       </div>
     </footer>
-  )
-}
-
-function FooterMoment() {
-  const momentRef = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const root = momentRef.current
-    if (!root) return
-    const runtime = window.stuMarketMoments
-    if (!runtime) { root.classList.add('mo-safe'); return }
-    let cancelled = false
-    let destroy: (() => void) | undefined
-    runtime.mount(root).then((mounted) => {
-      if (cancelled) return
-      destroy = mounted?.destroy
-    }).catch(() => root.classList.add('mo-safe'))
-    return () => { cancelled = true; destroy?.() }
-  }, [])
-
-  return (
-    <section ref={momentRef} className="footer-moment mo-la" data-moment="letters-assemble" aria-labelledby="footer-moment-title">
-      <h2 className="mo-la__type" id="footer-moment-title">Sách dùng tiếp.</h2>
-      <p className="mo-la__sub">Mua bán giáo trình và học cụ trong cộng đồng NTTU.</p>
-      <Link className="button button-primary moment-action" to="/#san-pham">Tìm sản phẩm <ArrowRight size={16} /></Link>
-    </section>
   )
 }
 

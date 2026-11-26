@@ -26,6 +26,7 @@ dist-ssr
 # Local design tooling and working files
 .agents/
 .taste-skill/
+.taste-check-profile/
 skills-lock.json
 work/
 .env

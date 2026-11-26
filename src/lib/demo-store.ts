@@ -97,6 +97,20 @@ export function addDemoListing(input: Omit<Listing, 'id' | 'sellerKind' | 'selle
   return saveStore({ ...saved, listings: [item, ...saved.listings] }) ? item : null
 }
 
+export function deleteDemoListing(id: string) {
+  const saved = readSavedStore()
+  const listing = saved.listings.find((item) => item.id === id)
+  if (!listing || !saved.currentUserEmail || listing.sellerEmail !== saved.currentUserEmail) return false
+  return saveStore({
+    ...saved,
+    listings: saved.listings.filter((item) => item.id !== id),
+    favorites: saved.favorites.filter((favorite) => favorite !== id),
+    conversations: saved.conversations.filter((thread) => thread.listingId !== id),
+    soldIds: saved.soldIds.filter((soldId) => soldId !== id),
+    ratings: Object.fromEntries(Object.entries(saved.ratings).filter(([listingId]) => listingId !== id)),
+  })
+}
+
 export function toggleDemoFavorite(id: string) {
   const saved = readSavedStore()
   const favorites = saved.favorites.includes(id)

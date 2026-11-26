@@ -1,4 +1,4 @@
-import { corsHeaders, getVnpaySecrets, isValidVnpaySignature, json, supabaseRest } from '../_shared/vnpay.ts'
+import { corsHeaders, getVnpaySecrets, isValidVnpaySignature, supabaseRest } from '../_shared/vnpay.ts'
 
 function ipnResponse(code: string, message: string) {
   return new Response(JSON.stringify({ RspCode: code, Message: message }), {
